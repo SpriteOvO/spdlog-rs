@@ -2,8 +2,8 @@
 use spdlog::prelude::*;
 
 fn main() {
-    // Writes a log at "info" level, and this log will be processed by the global
-    // default logger - It will be output to `stdout`.
+    // Writes a log at "info" level, and this log will be processed by the
+    // global default logger - It will be output to `stdout`.
     info!("program started");
 
     // They will be output to `stderr`.

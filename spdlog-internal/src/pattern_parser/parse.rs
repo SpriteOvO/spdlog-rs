@@ -13,7 +13,8 @@ impl<'a> Template<'a> {
 
         let (_, parsed_template) = parser.parse(template).map_err(|err| {
             let err = match err {
-                // The "complete" combinator should transform `Incomplete` into `Error`
+                // The "complete" combinator should transform `Incomplete` into
+                // `Error`
                 nom::Err::Incomplete(..) => unreachable!(),
                 nom::Err::Error(err) | nom::Err::Failure(err) => err,
             };

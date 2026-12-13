@@ -1203,8 +1203,8 @@ mod tests {
     use super::*;
     use crate::{Level, SourceLocation};
 
-    // We use `get_mock_record` and `test_pattern` in tests/pattern.rs so let's make
-    // them pub in test builds.
+    // We use `get_mock_record` and `test_pattern` in tests/pattern.rs so let's
+    // make them pub in test builds.
 
     #[must_use]
     fn get_mock_record() -> Record<'static> {
@@ -1255,8 +1255,9 @@ mod tests {
 
     #[test]
     fn test_pattern_mut_as_pattern() {
-        // Since we now require `T: Pattern` to implement `Clone`, there is no way to
-        // accept an `&mut T` as a `Pattern` anymore, since `&mut T` is not cloneable.
+        // Since we now require `T: Pattern` to implement `Clone`, there is no
+        // way to accept an `&mut T` as a `Pattern` anymore, since `&mut T` is
+        // not cloneable.
         //
         // test_pattern(&mut String::from("literal"), "literal", None);
         #[allow(clippy::deref_addrof)]

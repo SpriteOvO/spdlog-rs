@@ -338,8 +338,8 @@ impl<'a> log::kv::VisitSource<'a> for LogCrateConverter<'a> {
 
         impl log::kv::VisitValue<'_> for Visitor {
             fn visit_any(&mut self, value: log::kv::Value) -> Result<(), log::kv::Error> {
-                // Since we have no way to extract the underlying `&dyn Display`, we have to
-                // `to_owned()` here
+                // Since we have no way to extract the underlying `&dyn
+                // Display`, we have to `to_owned()` here
                 self.0 = Some(Value::from_display(&value).to_owned());
                 Ok(())
             }

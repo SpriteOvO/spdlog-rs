@@ -54,21 +54,22 @@ mod ffi {
 
         let result = unsafe { __android_log_write(priority as c_int, tag_ptr, text_ptr) };
 
-        // Explicitly drop to ensure that they have not been moved to cause dangling
-        // pointers.
+        // Explicitly drop to ensure that they have not been moved to cause
+        // dangling pointers.
         drop((tag, text));
 
         // Although the documentation [^1] says that:
         //   1 if the message was written to the log, or -EPERM if it was not;
         //
-        // It doesn't point out that the behavior differs between versions. The above
-        // behavior is available since Android 11 (API 30). Before that, the behavior of
-        // the return value was not clarified in the documentation, but referring to the
-        // implementation, for a successful log write, the number of bytes written is
-        // actually returned. This behavior is changed in this commit [^2].
+        // It doesn't point out that the behavior differs between versions. The
+        // above behavior is available since Android 11 (API 30). Before that,
+        // the behavior of the return value was not clarified in the
+        // documentation, but referring to the implementation, for a successful
+        // log write, the number of bytes written is actually returned. This
+        // behavior is changed in this commit [^2].
         //
-        // For compatible with more versions, we do not use `result == 1` as the success
-        // condition, but `result >= 0` instead.
+        // For compatible with more versions, we do not use `result == 1` as the
+        // success condition, but `result >= 0` instead.
         //
         // [^1]: https://developer.android.com/ndk/reference/group/logging#group___logging_1ga32a7173b092ec978b50490bd12ee523b
         // [^2]: https://android.googlesource.com/platform/system/logging/+/c17613c4582d4f6eecb3965bb96584f25762b827%5E%21/

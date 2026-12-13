@@ -318,7 +318,8 @@ fn test_builtin_patterns() {
     const HOUR_RANGE: RangeInclusive<u64> = 0..=23;
     const HOUR_12_RANGE: RangeInclusive<u64> = 1..=12;
     const MINUTE_RANGE: RangeInclusive<u64> = 0..=59;
-    const SECOND_RANGE: RangeInclusive<u64> = 0..=60; // `60` is considered leap second
+    const SECOND_RANGE: RangeInclusive<u64> = 0..=60; // `60` is considered leap
+                                                      // second
     const MILLISECOND_RANGE: RangeInclusive<u64> = 0..=999;
     const MICROSECOND_RANGE: RangeInclusive<u64> = 0..=999999;
     const NANOSECOND_RANGE: RangeInclusive<u64> = 0..=999999999;

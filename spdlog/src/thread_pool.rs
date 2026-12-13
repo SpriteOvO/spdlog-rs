@@ -99,7 +99,8 @@ impl ThreadPool {
             //
             // The thread pool has been destroyed
             //
-            // TODO: Return an error and perform the task directly on the current thread.
+            // TODO: Return an error and perform the task directly on the
+            // current thread.
             Ok(())
         }
     }
@@ -108,15 +109,15 @@ impl ThreadPool {
         if let Some(inner) = self.0.swap(None) {
             // https://github.com/SpriteOvO/spdlog-rs/issues/120
             //
-            // If a task is being assigned, there will be more than one strong reference,
-            // causing `into_inner` to return `None`.
+            // If a task is being assigned, there will be more than one strong
+            // reference, causing `into_inner` to return `None`.
             //
-            // TODO: Skip it if it's None. This avoids panic, but might introduce a memory
-            // leak? However, it's not a big deal since this isn't a frequent operation.
-            // Anyway, we should eventually fix it.
+            // TODO: Skip it if it's None. This avoids panic, but might
+            // introduce a memory leak? However, it's not a big deal since this
+            // isn't a frequent operation. Anyway, we should eventually fix it.
             if let Some(mut inner) = Arc::into_inner(inner) {
-                // drop our sender, threads will break the loop after receiving and processing
-                // the remaining tasks
+                // drop our sender, threads will break the loop after receiving
+                // and processing the remaining tasks
                 inner.sender.take();
 
                 for thread in &mut inner.threads {
@@ -149,8 +150,8 @@ impl ThreadPoolBuilder {
         self
     }
 
-    // The current Sinks are not beneficial with more than one thread, so the method
-    // is not public.
+    // The current Sinks are not beneficial with more than one thread, so the
+    // method is not public.
     #[must_use]
     #[allow(dead_code)]
     fn threads(&mut self, threads: NonZeroUsize) -> &mut Self {

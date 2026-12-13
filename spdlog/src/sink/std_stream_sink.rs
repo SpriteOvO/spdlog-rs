@@ -3,8 +3,8 @@
 use std::{
     convert::Infallible,
     io::{self, IsTerminal as _, Write},
-    // Import `str` module for function `std::str::from_utf8`, because method `str::from_utf8` is
-    // stabilized since Rust 1.87.
+    // Import `str` module for function `std::str::from_utf8`, because method
+    // `str::from_utf8` is stabilized since Rust 1.87.
     //
     // TODO: Remove this import when our MSRV reaches Rust 1.87.
     str,
@@ -244,7 +244,8 @@ impl StdStreamSink {
         StdStreamDest<O, E>: Write,
     {
         (|| {
-            // TODO: Simplify the if block when our MSRV reaches let-chain support.
+            // TODO: Simplify the if block when our MSRV reaches let-chain
+            // support.
             if self.should_render_style {
                 if let Some(style_range) = ctx.style_range() {
                     let style = self.level_styles.style(record.level());
