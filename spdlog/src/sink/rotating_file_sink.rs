@@ -3,7 +3,6 @@
 use std::{
     collections::LinkedList,
     convert::Infallible,
-    ffi::OsString,
     fs::{self, File},
     hash::Hash,
     io::{BufWriter, Write as _},
@@ -433,23 +432,8 @@ impl RotatorFileSize {
             return base_path.to_owned();
         }
 
-        let mut file_name = base_path
-            .file_stem()
-            .map(|s| s.to_owned())
-            .unwrap_or_else(|| OsString::from(""));
-
-        let externsion = base_path.extension();
-
         // append index
-        file_name.push(format!("_{index}"));
-
-        let mut path = base_path.to_owned();
-        path.set_file_name(file_name);
-        if let Some(externsion) = externsion {
-            path.set_extension(externsion);
-        }
-
-        path
+        insert_file_name_suffix(base_path, &format!("_{index}"))
     }
 
     // if `self.inner.file` is `None`, try to reopen the file.
@@ -627,53 +611,34 @@ impl RotatorTimePoint {
         let base_path = base_path.as_ref();
         let local_time = Zoned::try_from(system_time).expect("system time out of range");
 
-        let mut file_name = base_path
-            .file_stem()
-            .map(|s| s.to_owned())
-            .unwrap_or_else(|| OsString::from(""));
+        let suffix = match time_point {
+            // append y-m-d
+            TimePoint::Daily { .. } => format!(
+                "_{}-{:02}-{:02}",
+                local_time.year(),
+                local_time.month(),
+                local_time.day()
+            ),
+            // append y-m-d_h
+            TimePoint::Hourly => format!(
+                "_{}-{:02}-{:02}_{:02}",
+                local_time.year(),
+                local_time.month(),
+                local_time.day(),
+                local_time.hour()
+            ),
+            // append y-m-d_h-m
+            TimePoint::Period { .. } => format!(
+                "_{}-{:02}-{:02}_{:02}-{:02}",
+                local_time.year(),
+                local_time.month(),
+                local_time.day(),
+                local_time.hour(),
+                local_time.minute()
+            ),
+        };
 
-        let externsion = base_path.extension();
-
-        match time_point {
-            TimePoint::Daily { .. } => {
-                // append y-m-d
-                file_name.push(format!(
-                    "_{}-{:02}-{:02}",
-                    local_time.year(),
-                    local_time.month(),
-                    local_time.day()
-                ));
-            }
-            TimePoint::Hourly => {
-                // append y-m-d_h
-                file_name.push(format!(
-                    "_{}-{:02}-{:02}_{:02}",
-                    local_time.year(),
-                    local_time.month(),
-                    local_time.day(),
-                    local_time.hour()
-                ));
-            }
-            TimePoint::Period { .. } => {
-                // append y-m-d_h-m
-                file_name.push(format!(
-                    "_{}-{:02}-{:02}_{:02}-{:02}",
-                    local_time.year(),
-                    local_time.month(),
-                    local_time.day(),
-                    local_time.hour(),
-                    local_time.minute()
-                ));
-            }
-        }
-
-        let mut path = base_path.to_owned();
-        path.set_file_name(file_name);
-        if let Some(externsion) = externsion {
-            path.set_extension(externsion);
-        }
-
-        path
+        insert_file_name_suffix(base_path, &suffix)
     }
 }
 
@@ -726,6 +691,24 @@ impl TimePoint {
             Self::Period(duration) => *duration,
         }
     }
+}
+
+// Inserts `suffix` into the file name of `base_path`, in front of the extension
+// if there is one. e.g. `/path/to/base.name.log` -> `/path/to/base.name_1.log`
+#[must_use]
+fn insert_file_name_suffix(base_path: &Path, suffix: &str) -> PathBuf {
+    let mut file_name = base_path.file_stem().unwrap_or_default().to_owned();
+    file_name.push(suffix);
+
+    // Don't use `Path::set_extension` here, it would replace the part after the
+    // last dot of the new file name, which is within the stem if the stem
+    // contains dots, and then all suffixes would map to the same path.
+    if let Some(extension) = base_path.extension() {
+        file_name.push(".");
+        file_name.push(extension);
+    }
+
+    base_path.with_file_name(file_name)
 }
 
 impl<ArgBP, ArgRP> RotatingFileSinkBuilder<ArgBP, ArgRP> {
@@ -1002,6 +985,15 @@ mod tests {
 
                 assert_eq!(calc("/tmp/test.log", 23), "/tmp/test_23.log");
                 assert_eq!(calc("/tmp/test", 23), "/tmp/test_23");
+
+                assert_eq!(calc("/tmp/test.access.log", 0), "/tmp/test.access.log");
+                assert_eq!(calc("/tmp/test.access.log", 1), "/tmp/test.access_1.log");
+                assert_eq!(calc("/tmp/test.access.log", 23), "/tmp/test.access_23.log");
+
+                // an empty extension is kept, otherwise `test.` and `test`
+                // would rotate to the same file
+                assert_eq!(calc("/tmp/test.", 0), "/tmp/test.");
+                assert_eq!(calc("/tmp/test.", 1), "/tmp/test_1.");
             };
 
             #[cfg(windows)]
@@ -1014,6 +1006,24 @@ mod tests {
 
                 assert_eq!(calc("D:\\tmp\\test.txt", 23), "D:\\tmp\\test_23.txt");
                 assert_eq!(calc("D:\\tmp\\test", 23), "D:\\tmp\\test_23");
+
+                assert_eq!(
+                    calc("D:\\tmp\\test.access.txt", 0),
+                    "D:\\tmp\\test.access.txt"
+                );
+                assert_eq!(
+                    calc("D:\\tmp\\test.access.txt", 1),
+                    "D:\\tmp\\test.access_1.txt"
+                );
+                assert_eq!(
+                    calc("D:\\tmp\\test.access.txt", 23),
+                    "D:\\tmp\\test.access_23.txt"
+                );
+
+                // an empty extension is kept, otherwise `test.` and `test`
+                // would rotate to the same file
+                assert_eq!(calc("D:\\tmp\\test.", 0), "D:\\tmp\\test.");
+                assert_eq!(calc("D:\\tmp\\test.", 1), "D:\\tmp\\test_1.");
             };
 
             run();
@@ -1272,6 +1282,44 @@ mod tests {
                     ]
                 );
             }
+
+            // rotate with a base name containing dots, the rotated file names
+            // must not collide, otherwise looking for a free index never ends
+            {
+                let sink = RotatingFileSink::builder()
+                    .base_path(logs_path.join("dotted.name.log"))
+                    .rotation_policy(RotationPolicy::FileSize(8))
+                    .formatter(NoModFormatter::new())
+                    .build_arc()
+                    .unwrap();
+                let logger = build_test_logger(|b| b.sink(sink).level_filter(LevelFilter::All));
+
+                for s in ["aaaa", "bbbb", "cccc", "dddd", "eeee", "ffff", "gggg"] {
+                    info!(logger: logger, "{s}");
+                }
+                logger.flush();
+
+                let mut files = fs::read_dir(&logs_path)
+                    .unwrap()
+                    .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                    .filter(|name| name.starts_with("dotted"))
+                    .map(|name| {
+                        let content = fs::read_to_string(logs_path.join(&name)).unwrap();
+                        (name, content)
+                    })
+                    .collect::<Vec<_>>();
+                files.sort();
+                assert_eq!(
+                    files,
+                    [
+                        ("dotted.name.log", "gggg"),
+                        ("dotted.name_1.log", "eeeeffff"),
+                        ("dotted.name_2.log", "ccccdddd"),
+                        ("dotted.name_3.log", "aaaabbbb"),
+                    ]
+                    .map(|(name, content)| (name.to_string(), content.to_string()))
+                );
+            }
         }
 
         #[test]
@@ -1519,6 +1567,21 @@ mod tests {
                     "/tmp/test_2012-03-04_05-06.log"
                 );
                 assert_eq!(calc_period("/tmp/test"), "/tmp/test_2012-03-04_05-06");
+
+                assert_eq!(
+                    calc_daily("/tmp/test.access.log"),
+                    "/tmp/test.access_2012-03-04.log"
+                );
+                assert_eq!(
+                    calc_hourly("/tmp/test.access.log"),
+                    "/tmp/test.access_2012-03-04_05.log"
+                );
+                assert_eq!(
+                    calc_period("/tmp/test.access.log"),
+                    "/tmp/test.access_2012-03-04_05-06.log"
+                );
+
+                assert_eq!(calc_daily("/tmp/test."), "/tmp/test_2012-03-04.");
             };
 
             #[cfg(windows)]
@@ -1532,6 +1595,12 @@ mod tests {
 
                 assert_eq!(calc_period("D:\\tmp\\test.txt"), "D:\\tmp\\test_2012-03-04_05-06.txt");
                 assert_eq!(calc_period("D:\\tmp\\test"), "D:\\tmp\\test_2012-03-04_05-06");
+
+                assert_eq!(calc_daily("D:\\tmp\\test.access.txt"), "D:\\tmp\\test.access_2012-03-04.txt");
+                assert_eq!(calc_hourly("D:\\tmp\\test.access.txt"), "D:\\tmp\\test.access_2012-03-04_05.txt");
+                assert_eq!(calc_period("D:\\tmp\\test.access.txt"), "D:\\tmp\\test.access_2012-03-04_05-06.txt");
+
+                assert_eq!(calc_daily("D:\\tmp\\test."), "D:\\tmp\\test_2012-03-04.");
             };
 
             run();
