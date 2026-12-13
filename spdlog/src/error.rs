@@ -377,9 +377,8 @@ impl ErrorHandler {
             return;
         }
 
-        let date = chrono::Local::now()
-            .format("%Y-%m-%d %H:%M:%S.%3f")
-            .to_string();
+        let now = jiff::Zoned::now();
+        let date = now.strftime("%Y-%m-%d %H:%M:%S.%3f");
 
         // https://github.com/SpriteOvO/spdlog-rs/discussions/87
         //

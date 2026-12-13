@@ -1,6 +1,6 @@
 use std::{fmt, time::SystemTime};
 
-use chrono::prelude::*;
+use jiff::Zoned;
 use once_cell::sync::Lazy;
 
 use crate::{formatter::FormatterContext, sync::*, Record};
@@ -33,25 +33,25 @@ pub(crate) struct TimeDate<'a> {
 
 #[derive(Clone, Eq, PartialEq)]
 struct CacheValues {
-    local_time: DateTime<Local>,
+    local_time: Zoned,
     full_second_str: Option<String>,
-    year: Option<i32>,
+    year: Option<i16>,
     year_str: Option<String>,
     year_short_str: Option<String>,
-    month: Option<u32>,
+    month: Option<i8>,
     month_str: Option<String>,
     month_name: Option<MultiName<&'static str>>,
     weekday_name: Option<MultiName<&'static str>>,
-    day: Option<u32>,
+    day: Option<i8>,
     day_str: Option<String>,
-    hour: Option<u32>,
+    hour: Option<i8>,
     hour_str: Option<String>,
-    hour12: Option<(bool, u32)>,
+    hour12: Option<(bool, i8)>,
     hour12_str: Option<String>,
     am_pm_str: Option<&'static str>,
-    minute: Option<u32>,
+    minute: Option<i8>,
     minute_str: Option<String>,
-    second: Option<u32>,
+    second: Option<i8>,
     second_str: Option<String>,
     tz_offset_str: Option<String>,
     unix_timestamp_str: Option<String>,
@@ -139,13 +139,12 @@ impl TimeDate<'_> {
     }
 
     impl_cache_fields_getter! {
-        year: i32,
-        month: u32,
-        day: u32,
-        hour: u32,
-        hour12: (bool, u32),
-        minute: u32,
-        second: u32,
+        year: i16,
+        month: i8,
+        day: i8,
+        hour: i8,
+        minute: i8,
+        second: i8,
     }
 
     impl_cache_fields_str_getter! {
@@ -155,7 +154,29 @@ impl TimeDate<'_> {
         hour => hour_str : "{:02}",
         minute => minute_str : "{:02}",
         second => second_str : "{:02}",
-        timestamp => unix_timestamp_str : "{}",
+    }
+
+    /// Returns `(is_pm, hour12)`, where `hour12` is in the range `1..=12`.
+    #[must_use]
+    pub(crate) fn hour12(&mut self) -> (bool, i8) {
+        match self.cached.hour12 {
+            Some(value) => value,
+            None => {
+                let hour = self.hour();
+                let value = (hour >= 12, if hour % 12 == 0 { 12 } else { hour % 12 });
+                self.cached.hour12 = Some(value);
+                value
+            }
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn unix_timestamp_str(&mut self) -> &str {
+        if self.cached.unix_timestamp_str.is_none() {
+            self.cached.unix_timestamp_str =
+                Some(self.cached.local_time.timestamp().as_second().to_string());
+        }
+        self.cached.unix_timestamp_str.as_deref().unwrap()
     }
 
     #[must_use]
@@ -176,7 +197,7 @@ impl TimeDate<'_> {
                     ];
 
                     let weekday_from_monday_0 =
-                        self.cached.local_time.weekday().num_days_from_monday() as usize;
+                        self.cached.local_time.weekday().to_monday_zero_offset() as usize;
 
                     MultiName {
                         short: SHORT[weekday_from_monday_0],
@@ -269,7 +290,7 @@ impl TimeDate<'_> {
     pub(crate) fn tz_offset_str(&mut self) -> &str {
         if self.cached.tz_offset_str.is_none() {
             self.cached.tz_offset_str = {
-                let offset_secs = self.cached.local_time.offset().local_minus_utc();
+                let offset_secs = self.cached.local_time.offset().seconds();
                 let offset_secs_abs = offset_secs.abs();
 
                 let sign_str = if offset_secs >= 0 { "+" } else { "-" };
@@ -287,7 +308,7 @@ impl CacheValues {
     #[must_use]
     fn new(system_time: SystemTime) -> Self {
         CacheValues {
-            local_time: system_time.into(),
+            local_time: Zoned::try_from(system_time).expect("system time out of range"),
             full_second_str: None,
             year: None,
             year_str: None,
@@ -374,14 +395,17 @@ mod tests {
                 break;
             }
             let from_cache = cacher.get(now);
-            let from_chrono = DateTime::<Local>::from(now);
+            let from_jiff = Zoned::try_from(now).unwrap();
 
+            let truncate_subsec =
+                |zoned: &Zoned| zoned.with().subsec_nanosecond(0).build().unwrap();
             assert_eq!(
-                from_cache.cached.local_time.with_nanosecond(0),
-                from_chrono.with_nanosecond(0)
+                truncate_subsec(&from_cache.cached.local_time),
+                truncate_subsec(&from_jiff)
             );
-            assert_eq!(from_cache.nanosecond, from_chrono.nanosecond());
-            assert_eq!(from_cache.millisecond, from_chrono.nanosecond() / 1_000_000);
+            assert_eq!(from_cache.cached.local_time.offset(), from_jiff.offset());
+            assert_eq!(from_cache.nanosecond, from_jiff.subsec_nanosecond() as u32);
+            assert_eq!(from_cache.millisecond, from_jiff.millisecond() as u32);
         }
     }
 }
