@@ -28,8 +28,8 @@ pub struct SourceLocation {
 }
 
 impl SourceLocation {
-    // Usually users don't need to construct it manually, but if you do, use macro
-    // [`source_location_current`].
+    // Usually users don't need to construct it manually, but if you do, use
+    // macro [`source_location_current`].
     #[doc(hidden)]
     #[must_use]
     pub fn __new(module_path: &'static str, file: &'static str, line: u32, column: u32) -> Self {
@@ -146,8 +146,9 @@ macro_rules! __private_source_location_current_inner {
 mod tests {
     #[test]
     fn option_type_inference() {
-        // When feature `source-location` is disabled, the macro must return a full
-        // qualified `None`, otherwise the compiler cannot infer the `Option` type.
+        // When feature `source-location` is disabled, the macro must return a
+        // full qualified `None`, otherwise the compiler cannot infer the
+        // `Option` type.
         _ = source_location_current!();
     }
 }

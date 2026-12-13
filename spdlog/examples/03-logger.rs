@@ -25,8 +25,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     info!("this log will be written to the file `all.log`");
 
-    // In addition to having the global default logger, more loggers are allowed to
-    // be configured, stored and used independently.
+    // In addition to having the global default logger, more loggers are allowed
+    // to be configured, stored and used independently.
     let db = AppDatabase::new(file_sink)?;
     db.write_i32(114514);
 

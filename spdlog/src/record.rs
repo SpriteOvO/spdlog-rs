@@ -226,8 +226,8 @@ impl<'a> LogCrateRecord<'a> {
         let args = record.args();
 
         Self {
-            // If the logger has a name configured, use that name. Otherwise, the name can also be
-            // given by the target of the log record.
+            // If the logger has a name configured, use that name. Otherwise,
+            // the name can also be given by the target of the log record.
             logger_name: logger.name().or_else(|| Some(record.target())),
             kvs: {
                 let kvs = record.key_values();
@@ -243,8 +243,9 @@ impl<'a> LogCrateRecord<'a> {
                 level: record.level().into(),
                 source_location: SourceLocation::from_log_crate_record(record),
                 time,
-                // For records from `log` crate, they never seem to come from different threads, so
-                // getting the current TID here should be correct
+                // For records from `log` crate, they never seem to come from
+                // different threads, so getting the current TID here should be
+                // correct
                 tid: get_current_tid(),
             }),
         }
@@ -271,8 +272,8 @@ fn get_current_tid() -> u64 {
     fn get_current_tid_inner() -> u64 {
         // https://github.com/SpriteOvO/spdlog-rs/issues/31
         //
-        // We don't use `gettid` since earlier glibc versions (before v2.30) did not
-        // provide a wrapper for this system call.
+        // We don't use `gettid` since earlier glibc versions (before v2.30) did
+        // not provide a wrapper for this system call.
         let tid = unsafe { libc::syscall(libc::SYS_gettid) };
         tid as u64
     }

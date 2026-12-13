@@ -91,14 +91,15 @@ impl Parse for Pattern {
         input.parse::<Option<Token![,]>>()?;
         let custom_patterns = input.parse()?;
 
-        // Struct `Template` have almost no way of owning a `String`, we have to store
-        // `template_lit` somewhere. Here we use `Box::leak` + `Box::from_raw` to create
-        // a simple self-reference.
+        // Struct `Template` have almost no way of owning a `String`, we have to
+        // store `template_lit` somewhere. Here we use `Box::leak` +
+        // `Box::from_raw` to create a simple self-reference.
         let template_lit_leaked = Box::leak(Box::new(template_lit.value()));
 
         let template = Template::parse(template_lit_leaked).map_err(|err| {
             syn::Error::new(
-                // TODO: Maybe we can make a subspan for the literal for a better error message
+                // TODO: Maybe we can make a subspan for the literal for a
+                // better error message
                 template_lit.span(),
                 err,
             )

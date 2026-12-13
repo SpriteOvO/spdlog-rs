@@ -136,11 +136,11 @@ impl Sink for AsyncPoolSink {
     fn flush_on_exit(&self) -> Result<()> {
         // https://github.com/SpriteOvO/spdlog-rs/issues/64
         //
-        // If the program is tearing down, this will be the final flush. `crossbeam`
-        // uses thread-local internally, which is not supported in `atexit` callback.
-        // This can be bypassed by flushing sinks directly on the current thread, but
-        // before we do that we have to destroy the thread pool to ensure that any
-        // pending log tasks are completed.
+        // If the program is tearing down, this will be the final flush.
+        // `crossbeam` uses thread-local internally, which is not supported in
+        // `atexit` callback. This can be bypassed by flushing sinks directly on
+        // the current thread, but before we do that we have to destroy the
+        // thread pool to ensure that any pending log tasks are completed.
         self.thread_pool.destroy();
         self.backend.flush_on_exit()
     }
@@ -421,8 +421,8 @@ mod tests {
     #[test]
     fn async_opeartions() {
         let counter_sink = Arc::new(TestSink::with_delay(Some(Duration::from_secs(1))));
-        // The default thread pool is not used here to avoid race when tests are run in
-        // parallel.
+        // The default thread pool is not used here to avoid race when tests are
+        // run in parallel.
         let thread_pool = ThreadPool::builder().build_arc().unwrap();
         let logger = build_test_logger(|b| {
             b.sink(

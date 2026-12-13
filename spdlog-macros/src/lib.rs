@@ -20,8 +20,8 @@ pub fn pattern(input: TokenStream) -> TokenStream {
 
 #[proc_macro]
 pub fn runtime_pattern(input: TokenStream) -> TokenStream {
-    // We must make this macro a procedural macro because macro cannot match the "$"
-    // token which is used in the custom patterns.
+    // We must make this macro a procedural macro because macro cannot match the
+    // "$" token which is used in the custom patterns.
 
     let runtime_pattern = syn::parse_macro_input!(input);
     into_or_error(pattern::runtime_pattern_impl(runtime_pattern).map_err(Error::PatternParser))

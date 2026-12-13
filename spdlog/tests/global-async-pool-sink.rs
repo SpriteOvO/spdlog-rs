@@ -45,8 +45,8 @@ impl Sink for SetFlagSink {
 fn run_test() {
     {
         extern "C" fn check() {
-            // Assert that `AsyncPoolSink` in the default logger will be flushed correctly
-            // and will not panic.
+            // Assert that `AsyncPoolSink` in the default logger will be flushed
+            // correctly and will not panic.
             assert!(IS_FLUSHED.load(Ordering::SeqCst));
         }
         // Setup `atexit` to check the flag at the end of the program
@@ -74,8 +74,8 @@ fn run_test() {
 fn main() {
     // https://github.com/SpriteOvO/spdlog-rs/issues/64
 
-    // This is a flaky test, it only has a certain probability of failing, so we run
-    // it multiple times to make sure it's really working properly.
+    // This is a flaky test, it only has a certain probability of failing, so we
+    // run it multiple times to make sure it's really working properly.
     {
         let mut captured_output = String::new();
         let args = env::args().collect::<Vec<_>>();

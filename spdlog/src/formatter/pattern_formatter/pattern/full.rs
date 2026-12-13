@@ -34,8 +34,8 @@ impl Pattern for Full {
 
         self.full_formatter.format(record, dest, ctx.fmt_ctx)?;
 
-        // TODO: Before we support multiple style ranges, if there is already a style
-        // range set, we don't override it.
+        // TODO: Before we support multiple style ranges, if there is already a
+        // style range set, we don't override it.
         if let Some(saved_style_range) = saved_style_range {
             ctx.fmt_ctx.set_style_range(Some(saved_style_range));
         }
