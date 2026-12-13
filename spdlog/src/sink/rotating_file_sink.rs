@@ -12,7 +12,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use jiff::{Timestamp, ToSpan as _, Zoned};
+use jiff::{tz::TimeZone, Timestamp, ToSpan as _, Zoned};
 
 use crate::{
     error::InvalidArgumentError,
@@ -547,41 +547,44 @@ impl RotatorTimePoint {
     // constructor.
     #[must_use]
     fn next_rotation_time_point(time_point: TimePoint, now: SystemTime) -> SystemTime {
-        let local_now = Zoned::try_from(now).expect("system time out of range");
+        Self::next_rotation_time_point_in_tz(time_point, now, &TimeZone::system())
+    }
 
-        let (mut rotation_time, step) = match time_point {
+    #[must_use]
+    fn next_rotation_time_point_in_tz(
+        time_point: TimePoint,
+        now: SystemTime,
+        tz: &TimeZone,
+    ) -> SystemTime {
+        let local_now = Timestamp::try_from(now)
+            .expect("system time out of range")
+            .to_zoned(tz.clone());
+
+        // Daily and hourly time points step forward on the local wall clock,
+        // and each candidate is resolved to an instant on its own. So a time
+        // point adjusted for a DST gap (e.g. nonexistent 02:30 -> 03:30)
+        // doesn't shift the following ones, and an hour repeated by a DST fold
+        // isn't rotated into twice (which would truncate the first file).
+        let (mut candidate, step) = match time_point {
             // `hour` and `minute` have been validated to be within range
-            TimePoint::Daily { hour, minute } => (
-                local_now
-                    .with()
-                    .hour(hour as i8)
-                    .minute(minute as i8)
-                    .second(0)
-                    .subsec_nanosecond(0)
-                    .build()
-                    .unwrap(),
-                // A calendar day, which is not always 24 hours long
-                1.day(),
-            ),
-            TimePoint::Hourly => (
-                local_now
-                    .with()
-                    .minute(0)
-                    .second(0)
-                    .subsec_nanosecond(0)
-                    .build()
-                    .unwrap(),
-                1.hour(),
-            ),
+            TimePoint::Daily { hour, minute } => {
+                (local_now.date().at(hour as i8, minute as i8, 0, 0), 1.day())
+            }
+            TimePoint::Hourly => (local_now.date().at(local_now.hour(), 0, 0, 0), 1.hour()),
             // A fixed period is independent of the time zone, and `SystemTime`
             // has a wider range than jiff's datetime types
             TimePoint::Period(duration) => return now + duration,
         };
 
-        if rotation_time <= local_now {
-            rotation_time = rotation_time.checked_add(step).unwrap();
+        loop {
+            // The "compatible" disambiguation moves a time in a gap forward,
+            // and picks the earlier one of a time in a fold
+            let rotation_time = candidate.to_zoned(tz.clone()).unwrap();
+            if rotation_time > local_now {
+                break rotation_time.into();
+            }
+            candidate = candidate.checked_add(step).unwrap();
         }
-        rotation_time.into()
     }
 
     fn push_new_remove_old(
@@ -1235,7 +1238,7 @@ mod tests {
     }
 
     mod policy_time_point {
-        use jiff::{civil, tz::TimeZone};
+        use jiff::civil;
 
         use super::*;
 
@@ -1261,6 +1264,86 @@ mod tests {
             });
             println!("found files: {filenames:?}");
             assert_eq!(actual, expected)
+        }
+
+        #[track_caller]
+        fn assert_next_rotation(time_point: TimePoint, now: &str, expected: &str) {
+            // `America/New_York` rules, without relying on the system tzdb
+            let tz = TimeZone::posix("EST5EDT,M3.2.0,M11.1.0").unwrap();
+            let next = RotatorTimePoint::next_rotation_time_point_in_tz(
+                time_point,
+                now.parse::<Timestamp>().unwrap().into(),
+                &tz,
+            );
+            assert_eq!(
+                Timestamp::try_from(next).unwrap(),
+                expected.parse::<Timestamp>().unwrap(),
+                "now: {now}"
+            );
+        }
+
+        #[test]
+        fn next_rotation_time_point_across_dst() {
+            // On 2024-03-10, 02:00 EST springs forward to 03:00 EDT. On
+            // 2024-11-03, 02:00 EDT falls back to 01:00 EST.
+
+            let hourly = TimePoint::Hourly;
+            assert_next_rotation(hourly, "2024-03-10T01:30-05:00", "2024-03-10T03:00-04:00");
+            assert_next_rotation(hourly, "2024-11-03T00:30-04:00", "2024-11-03T01:00-04:00");
+            // The repeated hour must not be rotated into again, otherwise the
+            // file of the first one would be truncated
+            assert_next_rotation(hourly, "2024-11-03T01:10-04:00", "2024-11-03T02:00-05:00");
+            assert_next_rotation(hourly, "2024-11-03T01:10-05:00", "2024-11-03T02:00-05:00");
+
+            let daily_0000 = TimePoint::Daily { hour: 0, minute: 0 };
+            assert_next_rotation(
+                daily_0000,
+                "2024-03-10T00:30-05:00",
+                "2024-03-11T00:00-04:00",
+            );
+            assert_next_rotation(
+                daily_0000,
+                "2024-11-03T00:30-04:00",
+                "2024-11-04T00:00-05:00",
+            );
+
+            // 02:30 doesn't exist on 2024-03-10, the adjustment must not carry
+            // over to the next day
+            let daily_0230 = TimePoint::Daily {
+                hour: 2,
+                minute: 30,
+            };
+            assert_next_rotation(
+                daily_0230,
+                "2024-03-10T01:00-05:00",
+                "2024-03-10T03:30-04:00",
+            );
+            assert_next_rotation(
+                daily_0230,
+                "2024-03-10T03:30-04:00",
+                "2024-03-11T02:30-04:00",
+            );
+
+            // 01:30 occurs twice on 2024-11-03, only the first one rotates
+            let daily_0130 = TimePoint::Daily {
+                hour: 1,
+                minute: 30,
+            };
+            assert_next_rotation(
+                daily_0130,
+                "2024-11-03T00:30-04:00",
+                "2024-11-03T01:30-04:00",
+            );
+            assert_next_rotation(
+                daily_0130,
+                "2024-11-03T01:30-04:00",
+                "2024-11-04T01:30-05:00",
+            );
+            assert_next_rotation(
+                daily_0130,
+                "2024-11-03T01:10-05:00",
+                "2024-11-04T01:30-05:00",
+            );
         }
 
         #[test]
