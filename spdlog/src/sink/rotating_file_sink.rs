@@ -12,7 +12,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use chrono::prelude::*;
+use jiff::{Timestamp, ToSpan as _, Zoned};
 
 use crate::{
     error::InvalidArgumentError,
@@ -530,7 +530,13 @@ impl RotatorTimePoint {
                 }
 
                 file_paths.push_front(file_path);
-                now = now.checked_sub(self.time_point.delta_std()).unwrap()
+
+                // A very long period may step out of the range of `SystemTime`
+                // or jiff's datetime types, there can be no files beyond that
+                match now.checked_sub(self.time_point.delta_std()) {
+                    Some(prev) if Timestamp::try_from(prev).is_ok() => now = prev,
+                    _ => break,
+                }
             }
 
             self.inner.get_mut_expect().file_paths = Some(file_paths);
@@ -541,37 +547,39 @@ impl RotatorTimePoint {
     // constructor.
     #[must_use]
     fn next_rotation_time_point(time_point: TimePoint, now: SystemTime) -> SystemTime {
-        let now: DateTime<Local> = now.into();
-        let mut rotation_time = now;
+        let local_now = Zoned::try_from(now).expect("system time out of range");
 
-        match time_point {
-            TimePoint::Daily { hour, minute } => {
-                rotation_time = rotation_time
-                    .with_hour(hour)
-                    .unwrap()
-                    .with_minute(minute)
-                    .unwrap()
-                    .with_second(0)
-                    .unwrap()
-                    .with_nanosecond(0)
-                    .unwrap()
-            }
-            TimePoint::Hourly => {
-                rotation_time = rotation_time
-                    .with_minute(0)
-                    .unwrap()
-                    .with_second(0)
-                    .unwrap()
-                    .with_nanosecond(0)
-                    .unwrap()
-            }
-            TimePoint::Period { .. } => {}
+        let (mut rotation_time, step) = match time_point {
+            // `hour` and `minute` have been validated to be within range
+            TimePoint::Daily { hour, minute } => (
+                local_now
+                    .with()
+                    .hour(hour as i8)
+                    .minute(minute as i8)
+                    .second(0)
+                    .subsec_nanosecond(0)
+                    .build()
+                    .unwrap(),
+                // A calendar day, which is not always 24 hours long
+                1.day(),
+            ),
+            TimePoint::Hourly => (
+                local_now
+                    .with()
+                    .minute(0)
+                    .second(0)
+                    .subsec_nanosecond(0)
+                    .build()
+                    .unwrap(),
+                1.hour(),
+            ),
+            // A fixed period is independent of the time zone, and `SystemTime`
+            // has a wider range than jiff's datetime types
+            TimePoint::Period(duration) => return now + duration,
         };
 
-        if rotation_time <= now {
-            rotation_time = rotation_time
-                .checked_add_signed(time_point.delta_chrono())
-                .unwrap();
+        if rotation_time <= local_now {
+            rotation_time = rotation_time.checked_add(step).unwrap();
         }
         rotation_time.into()
     }
@@ -601,7 +609,7 @@ impl RotatorTimePoint {
         system_time: SystemTime,
     ) -> PathBuf {
         let base_path = base_path.as_ref();
-        let local_time: DateTime<Local> = system_time.into();
+        let local_time = Zoned::try_from(system_time).expect("system time out of range");
 
         let mut file_name = base_path
             .file_stem()
@@ -700,15 +708,6 @@ impl TimePoint {
             Self::Daily { .. } => DAY_1,
             Self::Hourly { .. } => HOUR_1,
             Self::Period(duration) => *duration,
-        }
-    }
-
-    #[must_use]
-    fn delta_chrono(&self) -> chrono::Duration {
-        match self {
-            Self::Daily { .. } => chrono::Duration::days(1),
-            Self::Hourly { .. } => chrono::Duration::hours(1),
-            Self::Period(duration) => chrono::Duration::from_std(*duration).unwrap(),
         }
     }
 }
@@ -1236,6 +1235,8 @@ mod tests {
     }
 
     mod policy_time_point {
+        use jiff::{civil, tz::TimeZone};
+
         use super::*;
 
         static LOGS_PATH: Lazy<PathBuf> = Lazy::new(|| {
@@ -1263,8 +1264,37 @@ mod tests {
         }
 
         #[test]
+        fn long_period() {
+            let now = SystemTime::now();
+
+            // Beyond the range of years supported by jiff (-9999 to 9999)
+            for years in [10_000, 20_000] {
+                let period = Duration::from_secs(years * 365 * 24 * 60 * 60);
+
+                assert_eq!(
+                    RotatorTimePoint::next_rotation_time_point(TimePoint::Period(period), now),
+                    now + period
+                );
+
+                // Build twice, so that the second one finds the file created by
+                // the first one and looks for previous files
+                for _ in 0..2 {
+                    RotatingFileSink::builder()
+                        .base_path(LOGS_PATH.join("long_period.log"))
+                        .rotation_policy(RotationPolicy::Period(period))
+                        .max_files(2)
+                        .build_with_initial_time(Some(now))
+                        .unwrap();
+                }
+            }
+        }
+
+        #[test]
         fn calc_file_path() {
-            let system_time = Local.with_ymd_and_hms(2012, 3, 4, 5, 6, 7).unwrap().into();
+            let system_time = civil::datetime(2012, 3, 4, 5, 6, 7, 0)
+                .to_zoned(TimeZone::system())
+                .unwrap()
+                .into();
 
             let calc_daily = |base_path| {
                 RotatorTimePoint::calc_file_path(
@@ -1343,12 +1373,12 @@ mod tests {
                     .build_arc()
                     .unwrap();
 
-                let local_time_now = Local::now();
+                let local_time_now = Zoned::now();
                 let daily_sink = RotatingFileSink::builder()
                     .base_path(LOGS_PATH.join("daily.log"))
                     .rotation_policy(RotationPolicy::Daily {
-                        hour: local_time_now.hour(),
-                        minute: local_time_now.minute(),
+                        hour: local_time_now.hour() as u32,
+                        minute: local_time_now.minute() as u32,
                     })
                     .rotate_on_open(rotate_on_open)
                     .build_arc()
@@ -1402,10 +1432,9 @@ mod tests {
 
         #[test]
         fn capacity_takes_effect() {
-            let initial_sys_time: SystemTime = Local
-                .with_ymd_and_hms(2012, 3, 4, 5, 6, 7)
+            let initial_sys_time: SystemTime = civil::datetime(2012, 3, 4, 5, 6, 7, 0)
+                .to_zoned(TimeZone::system())
                 .unwrap()
-                .to_utc()
                 .into();
             let after_rotation = initial_sys_time + HOUR_1 + SECOND_1;
 
@@ -1446,8 +1475,8 @@ mod tests {
         fn respect_local_tz() {
             let prefix = "respect_local_tz";
 
-            let initial_time = Local // FixedOffset::east_opt(8 * 3600).unwrap()
-                .with_ymd_and_hms(2024, 8, 29, 11, 45, 14)
+            let initial_time = civil::datetime(2024, 8, 29, 11, 45, 14, 0)
+                .to_zoned(TimeZone::system()) // TimeZone::fixed(jiff::tz::offset(8))
                 .unwrap();
 
             let logger = {
@@ -1455,7 +1484,7 @@ mod tests {
                     .base_path(LOGS_PATH.join(format!("{prefix}.log")))
                     .rotation_policy(RotationPolicy::Daily { hour: 0, minute: 0 })
                     .rotate_on_open(true)
-                    .build_with_initial_time(Some(initial_time.to_utc().into()))
+                    .build_with_initial_time(Some(initial_time.timestamp().into()))
                     .unwrap();
 
                 build_test_logger(|b| b.sink(Arc::new(daily_sink)).level_filter(LevelFilter::All))
@@ -1466,7 +1495,7 @@ mod tests {
 
                 assert_files_count(prefix, 1);
 
-                record.set_time(initial_time.to_utc().into());
+                record.set_time(initial_time.timestamp().into());
                 logger.log(&record);
                 assert_files_count(prefix, 1);
 
@@ -1480,13 +1509,12 @@ mod tests {
 
                 record.set_time(
                     initial_time
-                        .with_day(30)
+                        .with()
+                        .day(30)
+                        .hour(0)
+                        .minute(1)
+                        .build()
                         .unwrap()
-                        .with_hour(0)
-                        .unwrap()
-                        .with_minute(1)
-                        .unwrap()
-                        .to_utc()
                         .into(),
                 );
                 logger.log(&record);
@@ -1498,13 +1526,12 @@ mod tests {
 
                 record.set_time(
                     initial_time
-                        .with_day(30)
+                        .with()
+                        .day(30)
+                        .hour(8)
+                        .minute(2)
+                        .build()
                         .unwrap()
-                        .with_hour(8)
-                        .unwrap()
-                        .with_minute(2)
-                        .unwrap()
-                        .to_utc()
                         .into(),
                 );
                 logger.log(&record);
@@ -1514,15 +1541,7 @@ mod tests {
                 logger.log(&record);
                 assert_files_count(prefix, 2);
 
-                record.set_time(
-                    initial_time
-                        .with_day(31)
-                        .unwrap()
-                        .with_hour(0)
-                        .unwrap()
-                        .to_utc()
-                        .into(),
-                );
+                record.set_time(initial_time.with().day(31).hour(0).build().unwrap().into());
                 logger.log(&record);
                 assert_files_count(prefix, 3);
 
