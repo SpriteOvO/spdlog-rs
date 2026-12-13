@@ -384,7 +384,20 @@ impl RotatorFileSize {
 
     fn rotate(&self, opened_file: &mut MutexGuard<RotatorFileSizeInner>) -> Result<()> {
         let inner = || {
-            for i in (1..self.max_files).rev() {
+            // The largest index that a file will be renamed to
+            let max_index = if self.max_files == 0 {
+                // No limit, shift files up to the first missing index, so that
+                // no file is overwritten
+                let mut index = 1;
+                while Self::calc_file_path(&self.base_path, index).exists() {
+                    index += 1;
+                }
+                index
+            } else {
+                self.max_files - 1
+            };
+
+            for i in (1..=max_index).rev() {
                 let src = Self::calc_file_path(&self.base_path, i - 1);
                 if !src.exists() {
                     continue;
@@ -1174,6 +1187,91 @@ mod tests {
                     None
                 )
             );
+        }
+
+        // `max_files` == 0 means no limit, files must be rotated rather than
+        // truncated. https://github.com/SpriteOvO/spdlog-rs/issues/119
+        #[test]
+        fn rotate_unlimited_max_files() {
+            let logs_path = BASE_LOGS_PATH.join("unlimited_max_files");
+            _ = fs::remove_dir_all(&logs_path);
+
+            let read_files = |base_path: &Path| {
+                (0..4)
+                    .map(|index| {
+                        fs::read_to_string(RotatorFileSize::calc_file_path(base_path, index)).ok()
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let some = |s: &str| Some(s.to_string());
+
+            // rotate on open
+            {
+                let base_path = logs_path.join("on_open.log");
+                let build = || {
+                    let sink = RotatingFileSink::builder()
+                        .base_path(&base_path)
+                        .rotation_policy(RotationPolicy::FileSize(u64::MAX))
+                        .rotate_on_open(true)
+                        .formatter(NoModFormatter::new())
+                        .build_arc()
+                        .unwrap();
+                    build_test_logger(|b| b.sink(sink).level_filter(LevelFilter::All))
+                };
+
+                info!(logger: build(), "first");
+                assert_eq!(read_files(&base_path), [some("first"), None, None, None]);
+
+                info!(logger: build(), "second");
+                assert_eq!(
+                    read_files(&base_path),
+                    [some("second"), some("first"), None, None]
+                );
+
+                info!(logger: build(), "third");
+                assert_eq!(
+                    read_files(&base_path),
+                    [some("third"), some("second"), some("first"), None]
+                );
+
+                // an empty file is not rotated
+                drop(build());
+                assert_eq!(
+                    read_files(&base_path),
+                    [some(""), some("third"), some("second"), some("first")]
+                );
+                drop(build());
+                assert_eq!(
+                    read_files(&base_path),
+                    [some(""), some("third"), some("second"), some("first")]
+                );
+            }
+
+            // rotate on exceeding the file size
+            {
+                let base_path = logs_path.join("on_size.log");
+                let sink = RotatingFileSink::builder()
+                    .base_path(&base_path)
+                    .rotation_policy(RotationPolicy::FileSize(8))
+                    .formatter(NoModFormatter::new())
+                    .build_arc()
+                    .unwrap();
+                let logger = build_test_logger(|b| b.sink(sink).level_filter(LevelFilter::All));
+
+                for s in ["aaaa", "bbbb", "cccc", "dddd", "eeee", "ffff", "gggg"] {
+                    info!(logger: logger, "{s}");
+                }
+                logger.flush();
+                assert_eq!(
+                    read_files(&base_path),
+                    [
+                        some("gggg"),
+                        some("eeeeffff"),
+                        some("ccccdddd"),
+                        some("aaaabbbb")
+                    ]
+                );
+            }
         }
 
         #[test]
