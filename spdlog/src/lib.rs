@@ -31,7 +31,7 @@
 //! Add this to `Cargo.toml`:
 //! ```toml
 //! [dependencies]
-//! spdlog-rs = "0.5"
+//! spdlog-rs = "0.6"
 //! ```
 //!
 //! `spdlog-rs` is highly configurable, and also works out-of-the-box for
